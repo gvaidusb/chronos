@@ -1,21 +1,41 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"log"
+	"time"
 
 	"github.com/vaidusdp/chronos/internal/config"
+	"github.com/vaidusdp/chronos/internal/database"
 )
 
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
 	if err := config.LoadEnv(); err != nil {
-		log.Fatal("Failed to load .env: ", err)
+		return fmt.Errorf("load env: %w", err)
 	}
 
 	databaseURL := config.GetEnv("DATABASE_URL")
-
 	if databaseURL == "" {
-		log.Fatal("DATABASE_URL is missing")
+		return errors.New("DATABASE_URL is not configured")
 	}
 
-	log.Println("Environment configuration loaded successfully")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	pool, err := database.NewPostgresPool(ctx, databaseURL)
+	if err != nil {
+		return fmt.Errorf("initialize Database : %w", err)
+	}
+	defer pool.Close()
+
+	log.Println("Connected to PostgreSQL successfully")
+	return nil
 }

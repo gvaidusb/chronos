@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:19.0
+    container_name: chronos-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "5000:5432"
+    volumes:
+      - chronos_postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d chronos"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+volumes:
+  chronos_postgres_data:
