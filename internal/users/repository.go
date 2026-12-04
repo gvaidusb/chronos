@@ -6,13 +6,15 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type CreateUserParams struct {
-	FirstName string
-	LastName string
-	Email string
+	FirstName    string
+	LastName     string
+	Email        string
 	PasswordHash string
 }
 
@@ -35,8 +37,20 @@ func (r *Repository) CreateUser(ctx context.Context, user *User) error {
 		return errors.New("create user: user cannot be nil")
 	}
 
-	if strings.TrimSpace(user.FirstName) == "" || strings.TrimSpace(user.Email) == "" || strings.TrimSpace(user.LastName) == "" || user.PasswordHash == "" {
-		return errors.New("create user: user details cannot be empty")
+	if strings.TrimSpace(user.FirstName) == "" {
+		return errors.New("create user: first name cannot be empty")
+	}
+
+	if strings.TrimSpace(user.LastName) == "" {
+		return errors.New("create user: last name cannot be empty")
+	}
+
+	if strings.TrimSpace(user.Email) == "" {
+		return errors.New("create user: email cannot be empty")
+	}
+
+	if strings.TrimSpace(user.PasswordHash) == "" {
+		return errors.New("create user: encrypted password cannot be empty")
 	}
 
 	query := `INSERT INTO users (
@@ -47,10 +61,10 @@ func (r *Repository) CreateUser(ctx context.Context, user *User) error {
 	) VALUES ($1, $2, $3, $4)
 	RETURNING id, created_at, updated_at;`
 
-	createdUser := CreateUserParams {
-		FirstName: strings.TrimSpace(user.FirstName),
-		LastName: strings.TrimSpace(user.LastName),
-		Email: strings.TrimSpace(user.Email),
+	createdUser := CreateUserParams{
+		FirstName:    strings.TrimSpace(user.FirstName),
+		LastName:     strings.TrimSpace(user.LastName),
+		Email:        strings.TrimSpace(user.Email),
 		PasswordHash: strings.TrimSpace(user.PasswordHash),
 	}
 
@@ -69,4 +83,49 @@ func (r *Repository) CreateUser(ctx context.Context, user *User) error {
 	}
 
 	return nil
+}
+
+func (r *Repository) GetUserByID(ctx context.Context, id uuid.UUID) (*User, error) {
+	if id == uuid.Nil {
+		return nil, errors.New("get user: invalid id")
+	}
+
+	query := `SELECT
+				id,
+				first_name,
+				last_name,
+				email,
+				password_hash,
+				status,
+				email_verified_at,
+				last_login_at,
+				created_at,
+				updated_at
+			FROM users
+			WHERE id = $1;`
+
+	user := &User{}
+
+	err := r.pool.QueryRow(
+		ctx,
+		query,
+		id).Scan(&user.ID,
+		&user.FirstName,
+		&user.LastName,
+		&user.Email,
+		&user.PasswordHash,
+		&user.Status,
+		&user.EmailVerifiedAt,
+		&user.LastLoginAt,
+		&user.CreatedAt,
+		&user.UpdatedAt)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, fmt.Errorf("get user: failed to scan user: %w", err)
+	}
+
+	return user, nil
 }
