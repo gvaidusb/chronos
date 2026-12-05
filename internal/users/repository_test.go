@@ -186,6 +186,27 @@ func setupTestDB(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+func TestGetUserByID_NotFound(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	id := uuid.New()
+
+	user, err := repo.GetUserByID(context.Background(), id)
+
+	if user != nil {
+		t.Fatalf("expected nil user, got %+v", user)
+	}
+
+	if !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("expected ErrUserNotFound, got %v", err)
+	}
+}
+
 func TestGetUserByID_Success(t *testing.T) {
 	pool := setupTestDB(t)
 
@@ -262,23 +283,3 @@ func TestGetUserByID_Success(t *testing.T) {
 	}
 }
 
-func TestGetUserByID_NotFound(t *testing.T) {
-	pool := setupTestDB(t)
-
-	repo, err := NewRepository(pool)
-	if err != nil {
-		t.Fatalf("failed to create repository: %v", err)
-	}
-
-	id := uuid.New()
-
-	user, err := repo.GetUserByID(context.Background(), id)
-
-	if user != nil {
-		t.Fatalf("expected nil user, got %+v", user)
-	}
-
-	if !errors.Is(err, ErrUserNotFound) {
-		t.Fatalf("expected ErrUserNotFound, got %v", err)
-	}
-}
