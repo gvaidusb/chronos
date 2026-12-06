@@ -176,7 +176,14 @@ func (r *Repository) GetUserByEmail(ctx context.Context, email string) (*User, e
 	return user, nil
 }
 
-func (r *Repository) GetUsers(ctx context.Context) ([]User, error) {
+func (r *Repository) GetUsers(ctx context.Context, limit, offset int) ([]User, error) {
+	if limit <= 0 {
+		return nil, errors.New("get users: limit must be greater than zero")
+	}
+
+	if offset < 0 {
+		return nil, errors.New("get users: offset cannot be negative")
+	}
 	users := make([]User, 0)
 
 	query := `SELECT id,
@@ -190,9 +197,10 @@ func (r *Repository) GetUsers(ctx context.Context) ([]User, error) {
 				created_at,
 				updated_at
 			FROM users
-			ORDER BY created_at DESC, id DESC;`
+			ORDER BY created_at DESC, id DESC
+			LIMIT $1 OFFSET $2;`
 
-	rows, err := r.pool.Query(ctx, query)
+	rows, err := r.pool.Query(ctx, query, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("get users: failed to query users: %w", err)
 	}

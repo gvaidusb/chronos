@@ -377,3 +377,273 @@ func TestGetUserByEmail_Success(t *testing.T) {
 		t.Error("expected LastLoginAt to be nil")
 	}
 }
+
+func TestGetUsers_InvalidLimit(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	tests := []struct {
+		name  string
+		limit int
+	}{
+		{name: "zero limit", limit: 0},
+		{name: "negetive limit", limit: -1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := repo.GetUsers(context.Background(), tt.limit, 0)
+			if err == nil {
+				t.Fatalf("expected error for limit %d, got nil", tt.limit)
+			}
+		})
+	}
+}
+
+func TestGetUsers_InvalidOffset(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	tests := []struct {
+		name   string
+		offset int
+	}{
+		{name: "negetive offset", offset: -1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := repo.GetUsers(context.Background(), 10, tt.offset)
+			if err == nil {
+				t.Fatalf("expected error for offset %d, got nil", tt.offset)
+			}
+		})
+	}
+}
+
+func TestGetUsers_FirstPage(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	testUsers := []User{
+		{
+			FirstName:    "John",
+			LastName:     "Doe",
+			Email:        uuid.NewString() + "@example.com",
+			PasswordHash: "$argon2id$test-hash-placeholder",
+		},
+		{
+			FirstName:    "Alice",
+			LastName:     "Smith",
+			Email:        uuid.NewString() + "@example.com",
+			PasswordHash: "$argon2id$test-hash-placeholder",
+		},
+		{
+			FirstName:    "Bob",
+			LastName:     "Brown",
+			Email:        uuid.NewString() + "@example.com",
+			PasswordHash: "$argon2id$test-hash-placeholder",
+		},
+	}
+
+	t.Cleanup(func() {
+		for _, user := range testUsers {
+			if user.ID == uuid.Nil {
+				continue
+			}
+
+			_, cleanupErr := pool.Exec(
+				context.Background(),
+				"DELETE FROM users WHERE id = $1",
+				user.ID,
+			)
+
+			if cleanupErr != nil {
+				t.Errorf("failed to clean up test user: %v", cleanupErr)
+			}
+		}
+	})
+
+	for i := range testUsers {
+		err := repo.CreateUser(context.Background(), &testUsers[i])
+		if err != nil {
+			t.Fatalf("failed to create test user: %v", err)
+		}
+	}
+
+	users, err := repo.GetUsers(context.Background(), 2, 0)
+	if err != nil {
+		t.Fatalf("failed to fetch users: %v", err)
+	}
+
+	if len(users) != 2 {
+		t.Fatalf("expected 2 users, got %d", len(users))
+	}
+}
+
+func TestGetUsers_SecondPage(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	testUsers := []User{
+		{
+			FirstName:    "John",
+			LastName:     "Doe",
+			Email:        uuid.NewString() + "@example.com",
+			PasswordHash: "$argon2id$test-hash-placeholder",
+		},
+		{
+			FirstName:    "Alice",
+			LastName:     "Smith",
+			Email:        uuid.NewString() + "@example.com",
+			PasswordHash: "$argon2id$test-hash-placeholder",
+		},
+		{
+			FirstName:    "Bob",
+			LastName:     "Brown",
+			Email:        uuid.NewString() + "@example.com",
+			PasswordHash: "$argon2id$test-hash-placeholder",
+		},
+	}
+
+	t.Cleanup(func() {
+		for _, user := range testUsers {
+			if user.ID == uuid.Nil {
+				continue
+			}
+
+			_, cleanupErr := pool.Exec(
+				context.Background(),
+				"DELETE FROM users WHERE id = $1",
+				user.ID,
+			)
+
+			if cleanupErr != nil {
+				t.Errorf("failed to clean up test user: %v", cleanupErr)
+			}
+		}
+	})
+
+	for i := range testUsers {
+		if err := repo.CreateUser(context.Background(), &testUsers[i]); err != nil {
+			t.Fatalf("failed to create test user: %v", err)
+		}
+	}
+
+	ctx := context.Background()
+
+	firstPage, err := repo.GetUsers(ctx, 2, 0)
+	if err != nil {
+		t.Fatalf("failed to fetch first page: %v", err)
+	}
+
+	secondPage, err := repo.GetUsers(ctx, 2, 2)
+	if err != nil {
+		t.Fatalf("failed to fetch second page: %v", err)
+	}
+
+	if len(firstPage) != 2 {
+		t.Fatalf("expected 2 users on first page, got %d", len(firstPage))
+	}
+
+	if len(secondPage) > 2 {
+		t.Fatalf("expected at most 2 users on second page, got %d", len(secondPage))
+	}
+
+	for _, first := range firstPage {
+		for _, second := range secondPage {
+			if first.ID == second.ID {
+				t.Errorf("user %s appeared on both pages", first.ID)
+			}
+		}
+	}
+}
+
+func TestGetUsers_Success(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create new repository: %v", err)
+	}
+
+	testUsers := []User{
+		{
+			FirstName:    "Jake",
+			LastName:     "Doe",
+			Email:        uuid.NewString() + "@example.com",
+			PasswordHash: "$argon2id$test-hash-placeholder",
+		},
+		{
+			FirstName:    "Alice",
+			LastName:     "Smith",
+			Email:        uuid.NewString() + "@example.com",
+			PasswordHash: "$argon2id$test-hash-placeholder",
+		},
+		{
+			FirstName:    "Bob",
+			LastName:     "Brown",
+			Email:        uuid.NewString() + "@example.com",
+			PasswordHash: "$argon2id$test-hash-placeholder",
+		},
+	}
+
+	t.Cleanup(func() {
+		for _, user := range testUsers {
+			if user.ID == uuid.Nil {
+				continue
+			}
+
+			_, cleanupErr := pool.Exec(context.Background(),
+				"DELETE FROM users WHERE id = $1",
+				user.ID)
+
+			if cleanupErr != nil {
+				t.Errorf("failed to clean up test user: %v", cleanupErr)
+			}
+		}
+	})
+
+	for i := range testUsers {
+		err := repo.CreateUser(context.Background(), &testUsers[i])
+		if err != nil {
+			t.Fatalf("failed to create test user: %v", err)
+		}
+	}
+
+	users, err := repo.GetUsers(context.Background(), 10, 0)
+	if err != nil {
+		t.Fatalf("failed to fetch users: %v", err)
+	}
+
+	for _, expectedUser := range testUsers {
+		found := false
+
+		for _, actualUser := range users {
+			if actualUser.ID == expectedUser.ID {
+				found = true
+				break
+			}
+		}
+
+		if !found {
+			t.Errorf("user %s was not found", expectedUser.Email)
+		}
+	}
+}
