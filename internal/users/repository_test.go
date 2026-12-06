@@ -228,12 +228,12 @@ func TestGetUserByID_Success(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
-		_, err := pool.Exec(context.Background(),
+		_, cleanupErr := pool.Exec(context.Background(),
 			"DELETE FROM users WHERE id = $1",
 			user.ID)
 
-		if err != nil {
-			t.Errorf("failed to clean up test user: %v", err)
+		if cleanupErr != nil {
+			t.Errorf("failed to clean up test user: %v", cleanupErr)
 		}
 	})
 
@@ -283,3 +283,97 @@ func TestGetUserByID_Success(t *testing.T) {
 	}
 }
 
+func TestGetUserByEmail_NotFound(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	user, err := repo.GetUserByEmail(context.Background(), uuid.NewString()+"@example.com")
+
+	if user != nil {
+		t.Fatalf("expected nil user, got %+v", user)
+	}
+
+	if !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("expected ErrUserNotFound, got %v", err)
+	}
+}
+
+func TestGetUserByEmail_Success(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create new repository: %v", err)
+	}
+
+	user := &User{
+		FirstName:    "Jynxi",
+		LastName:     "Doe",
+		Email:        uuid.NewString() + "@example.com",
+		PasswordHash: "$argon2id$test-hash-placeholder",
+	}
+
+	err = repo.CreateUser(context.Background(), user)
+	if err != nil {
+		t.Fatalf("failed to create test user: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, cleanupErr := pool.Exec(context.Background(),
+			"DELETE FROM users WHERE email = $1",
+			user.Email)
+
+		if cleanupErr != nil {
+			t.Errorf("failed to clean up test user: %v", cleanupErr)
+		}
+	})
+
+	retrievedUser, err := repo.GetUserByEmail(context.Background(), user.Email)
+	if err != nil {
+		t.Fatalf("failed to retrieve user: %v", err)
+	}
+
+	if retrievedUser.ID != user.ID {
+		t.Errorf("expected ID %q, got %q", user.ID, retrievedUser.ID)
+	}
+
+	if retrievedUser.FirstName != user.FirstName {
+		t.Errorf("expected FirstName %q, got %q", user.FirstName, retrievedUser.FirstName)
+	}
+
+	if retrievedUser.LastName != user.LastName {
+		t.Errorf("expected LastName %q, got %q", user.LastName, retrievedUser.LastName)
+	}
+
+	if retrievedUser.Email != user.Email {
+		t.Errorf("expected Email %q, got %q", user.Email, retrievedUser.Email)
+	}
+
+	if retrievedUser.Status != "active" {
+		t.Errorf("expected status %q, got %q", "active", retrievedUser.Status)
+	}
+
+	if retrievedUser.PasswordHash != user.PasswordHash {
+		t.Error("expected password hash does not match")
+	}
+
+	if retrievedUser.CreatedAt.IsZero() {
+		t.Error("expected CreatedAt to be populated")
+	}
+
+	if retrievedUser.UpdatedAt.IsZero() {
+		t.Error("expected UpdatedAt to be populated")
+	}
+
+	if retrievedUser.EmailVerifiedAt != nil {
+		t.Error("expected EmailVerifiedAt to be nil")
+	}
+
+	if retrievedUser.LastLoginAt != nil {
+		t.Error("expected LastLoginAt to be nil")
+	}
+}
