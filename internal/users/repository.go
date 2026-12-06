@@ -175,3 +175,52 @@ func (r *Repository) GetUserByEmail(ctx context.Context, email string) (*User, e
 
 	return user, nil
 }
+
+func (r *Repository) GetUsers(ctx context.Context) ([]User, error) {
+	users := make([]User, 0)
+
+	query := `SELECT id,
+				first_name,
+				last_name,
+				email,
+				password_hash,
+				status,
+				email_verified_at,
+				last_login_at,
+				created_at,
+				updated_at
+			FROM users
+			ORDER BY created_at DESC, id DESC;`
+
+	rows, err := r.pool.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("get users: failed to query users: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		user := User{}
+
+		err := rows.Scan(&user.ID,
+			&user.FirstName,
+			&user.LastName,
+			&user.Email,
+			&user.PasswordHash,
+			&user.Status,
+			&user.EmailVerifiedAt,
+			&user.LastLoginAt,
+			&user.CreatedAt,
+			&user.UpdatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("get users: failed to scan users: %w", err)
+		}
+
+		users = append(users, user)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("get users: failed to iterate rows: %w", err)
+	}
+
+	return users, nil
+}
