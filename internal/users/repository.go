@@ -129,3 +129,49 @@ func (r *Repository) GetUserByID(ctx context.Context, id uuid.UUID) (*User, erro
 
 	return user, nil
 }
+
+func (r *Repository) GetUserByEmail(ctx context.Context, email string) (*User, error) {
+	email = strings.TrimSpace(email)
+
+	if email == "" {
+		return nil, errors.New("get user: invalid email")
+	}
+
+	query := `SELECT id,
+				first_name,
+				last_name,
+				email,
+				password_hash,
+				status,
+				email_verified_at,
+				last_login_at,
+				created_at,
+				updated_at
+			FROM users
+			WHERE email = $1
+			`
+
+	user := &User{}
+
+	err := r.pool.QueryRow(ctx,
+		query,
+		email).Scan(&user.ID,
+		&user.FirstName,
+		&user.LastName,
+		&user.Email,
+		&user.PasswordHash,
+		&user.Status,
+		&user.EmailVerifiedAt,
+		&user.LastLoginAt,
+		&user.CreatedAt,
+		&user.UpdatedAt)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, fmt.Errorf("get user: failed to scan user: %w", err)
+	}
+
+	return user, nil
+}
