@@ -7,8 +7,13 @@ import (
 	"strings"
 )
 
+type UserRepository interface {
+	CreateUser(ctx context.Context, user *User) error
+	GetUserByEmail(ctx context.Context, email string) (*User, error)
+}
+
 type Service struct {
-	repo *Repository
+	repo UserRepository
 }
 
 type CreateUserParams struct {
@@ -18,7 +23,7 @@ type CreateUserParams struct {
 	Password string
 }
 
-func NewService(repo *Repository) (*Service, error) {
+func NewService(repo UserRepository) (*Service, error) {
 	if repo == nil {
 		return nil, errors.New("new user service: repository cannot be nil")
 	}
