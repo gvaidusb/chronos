@@ -17,10 +17,10 @@ type Service struct {
 }
 
 type CreateUserParams struct {
-	FirstName    string
-	LastName     string
-	Email        string
-	Password string
+	FirstName string
+	LastName  string
+	Email     string
+	Password  string
 }
 
 func NewService(repo UserRepository) (*Service, error) {
@@ -32,7 +32,6 @@ func NewService(repo UserRepository) (*Service, error) {
 		repo: repo,
 	}, nil
 }
-
 
 func (s *Service) CreateUser(ctx context.Context, params CreateUserParams) (*User, error) {
 	if strings.TrimSpace(params.FirstName) == "" {
@@ -48,9 +47,9 @@ func (s *Service) CreateUser(ctx context.Context, params CreateUserParams) (*Use
 		return nil, errors.New("create user: password cannot be empty")
 	}
 
-	params.FirstName = strings.TrimSpace(params.FirstName)	
-	params.LastName = strings.TrimSpace(params.LastName)	
-	params.Email = strings.TrimSpace(params.Email)	
+	params.FirstName = strings.TrimSpace(params.FirstName)
+	params.LastName = strings.TrimSpace(params.LastName)
+	params.Email = strings.TrimSpace(params.Email)
 
 	_, err := s.repo.GetUserByEmail(ctx, params.Email)
 	if err == nil {
@@ -67,11 +66,11 @@ func (s *Service) CreateUser(ctx context.Context, params CreateUserParams) (*Use
 	}
 
 	user := &User{
-		FirstName: params.FirstName,
-		LastName: params.LastName,
-		Email: params.Email,
+		FirstName:    params.FirstName,
+		LastName:     params.LastName,
+		Email:        params.Email,
 		PasswordHash: passwordHash,
-		Status: "active",
+		Status:       "active",
 	}
 
 	if err := s.repo.CreateUser(ctx, user); err != nil {
