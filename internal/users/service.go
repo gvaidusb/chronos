@@ -8,7 +8,7 @@ import (
 )
 
 type Service struct {
-	repo Repository
+	repo *Repository
 }
 
 type CreateUserParams struct {
@@ -24,7 +24,7 @@ func NewService(repo *Repository) (*Service, error) {
 	}
 
 	return &Service{
-		repo: *repo,
+		repo: repo,
 	}, nil
 }
 
@@ -49,10 +49,29 @@ func (s *Service) CreateUser(ctx context.Context, params CreateUserParams) (*Use
 
 	_, err := s.repo.GetUserByEmail(ctx, params.Email)
 	if err == nil {
-		return nil, fmt.Errorf("user email already exists: %w", err)
+		return nil, errors.New("create user: email already exists")
 	}
 
 	if !errors.Is(err, ErrUserNotFound) {
 		return nil, fmt.Errorf("create user: failed to check user: %w", err)
 	}
+
+	passwordHash, err := HashPassword(params.Password)
+	if err != nil {
+		return nil, fmt.Errorf("create user: failed to hash password: %w", err)
+	}
+
+	user := &User{
+		FirstName: params.FirstName,
+		LastName: params.LastName,
+		Email: params.Email,
+		PasswordHash: passwordHash,
+		Status: "active",
+	}
+
+	if err := s.repo.CreateUser(ctx, user); err != nil {
+		return nil, fmt.Errorf("create user: failed to save user: %w", err)
+	}
+
+	return user, nil
 }
