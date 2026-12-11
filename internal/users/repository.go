@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type CreateUserParams struct {
+type CreateUser struct {
 	FirstName    string
 	LastName     string
 	Email        string
@@ -61,7 +61,7 @@ func (r *Repository) CreateUser(ctx context.Context, user *User) error {
 	) VALUES ($1, $2, $3, $4)
 	RETURNING id, created_at, updated_at;`
 
-	createdUser := CreateUserParams{
+	createdUser := CreateUser{
 		FirstName:    strings.TrimSpace(user.FirstName),
 		LastName:     strings.TrimSpace(user.LastName),
 		Email:        strings.TrimSpace(user.Email),
