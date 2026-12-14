@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -36,4 +37,52 @@ func GenerateAccessToken(userId uuid.UUID, secret []byte, ttl time.Duration) (st
 	}
 
 	return signedToken, nil
+}
+
+func ValidateAccessToken(tokenString string, secret []byte) (uuid.UUID, error) {
+	if tokenString == "" {
+		return uuid.Nil, errors.New("token cannot be empty")
+	}
+
+	if len(secret) == 0 {
+		return uuid.Nil, errors.New("JWT secret cannot be empty")
+	}
+
+	claims := &jwt.RegisteredClaims{}
+
+	token, err := jwt.ParseWithClaims(
+		tokenString,
+		claims,
+		func(token *jwt.Token) (interface{}, error) {
+			if token.Method != jwt.SigningMethodHS256 {
+				return nil, errors.New("unexpected signing method")
+			}
+
+			return secret, nil
+		},
+		jwt.WithExpirationRequired(),
+		jwt.WithIssuedAt(),
+	)
+
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("validate access token: %w", err)
+	}
+
+	if !token.Valid {
+		return uuid.Nil, errors.New("invalid token")
+	}
+
+	if claims.IssuedAt == nil {
+		return uuid.Nil, errors.New("missing issued-at claim")
+	}
+
+	userId, err := uuid.Parse(claims.Subject)
+	if err != nil {
+		return uuid.Nil, errors.New("invalid token subject")
+	}
+	if userId == uuid.Nil {
+		return uuid.Nil, errors.New("empty token subject")
+	}
+
+	return userId, nil
 }
