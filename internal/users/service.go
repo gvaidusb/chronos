@@ -79,3 +79,35 @@ func (s *Service) CreateUser(ctx context.Context, params CreateUserParams) (*Use
 
 	return user, nil
 }
+
+func (s *Service) Login(ctx context.Context, email string, password string) (*User, error) {
+	email = strings.TrimSpace(email)
+
+	if email == "" || strings.TrimSpace(password) == "" {
+		return nil, ErrInvalidCredentials
+	}
+
+	user, err := s.repo.GetUserByEmail(ctx, email)
+	if err != nil {
+		if errors.Is(err, ErrUserNotFound) {
+			return nil, ErrInvalidCredentials
+		}
+
+		return nil, fmt.Errorf("login: get user: %w", err)
+	}
+
+	if user.Status != "active" {
+		return nil, ErrInvalidCredentials
+	}
+
+	valid, err := VerifyPassword(password, user.PasswordHash)
+	if err != nil {
+		return nil, fmt.Errorf("login: verify password: %w", err)
+	}
+
+	if !valid {
+		return nil, ErrInvalidCredentials
+	}
+
+	return user, nil
+}

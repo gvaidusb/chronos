@@ -337,3 +337,309 @@ func TestNewService_NilRepository(t *testing.T) {
 		t.Fatalf("expected nil service, got %+v", service)
 	}
 }
+
+func TestService_Login_Success(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatalf("failed to create service: %v", err)
+	}
+
+	userParams := CreateUserParams{
+		FirstName: "Jake",
+		LastName:  "Paul",
+		Email:     uuid.NewString() + "@example.com",
+		Password:  "Valid_Strong_Password_!23",
+	}
+
+	user, err := service.CreateUser(context.Background(), userParams)
+	if err != nil {
+		t.Fatalf("failed to create user: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, cleanupError := pool.Exec(
+			context.Background(),
+			"DELETE FROM users WHERE id=$1",
+			user.ID,
+		)
+		if cleanupError != nil {
+			t.Errorf("failed to clean up test user: %v", cleanupError)
+		}
+	})
+
+	loggedInUser, err := service.Login(context.Background(), userParams.Email, userParams.Password)
+	if err != nil {
+		t.Fatalf("failed to login user: %v", err)
+	}
+	if loggedInUser == nil {
+		t.Fatal("expected logged-in user, got nil")
+	}
+
+	if loggedInUser.ID != user.ID {
+		t.Errorf("expected user ID %v, got %v", user.ID, loggedInUser.ID)
+	}
+
+	if loggedInUser.Email != user.Email {
+		t.Errorf("expected user Email %v, got %v", user.Email, loggedInUser.Email)
+	}
+}
+
+func TestService_Login_InvalidEmail(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatalf("failed to create service: %v", err)
+	}
+
+	email := uuid.NewString() + "@example.com"
+
+	user, err := service.Login(
+		context.Background(),
+		email,
+		"Valid_Strong_Password_!23",
+	)
+
+	if err == nil {
+		t.Fatal("expected invalid credentials error, got nil")
+	}
+
+	if user != nil {
+		t.Fatalf("expected nil user, got %+v", user)
+	}
+
+	if !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("expected ErrInvalidCredentials, got %v", err)
+	}
+}
+
+func TestService_Login_InvalidPassword(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatalf("failed to create service: %v", err)
+	}
+
+	userParams := CreateUserParams{
+		FirstName: "Jake",
+		LastName:  "Paul",
+		Email:     uuid.NewString() + "@example.com",
+		Password:  "Valid_Strong_Password_!23",
+	}
+
+	createdUser, err := service.CreateUser(context.Background(), userParams)
+	if err != nil {
+		t.Fatalf("failed to create user: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, cleanupError := pool.Exec(
+			context.Background(),
+			"DELETE FROM users WHERE id=$1",
+			createdUser.ID,
+		)
+		if cleanupError != nil {
+			t.Errorf("failed to clean up test user: %v", cleanupError)
+		}
+	})
+
+	loggedInUser, err := service.Login(
+		context.Background(),
+		userParams.Email,
+		"Wrong_Password_!123",
+	)
+
+	if err == nil {
+		t.Fatal("expected invalid credentials error, got nil")
+	}
+
+	if loggedInUser != nil {
+		t.Fatalf("expected nil user, got %+v", loggedInUser)
+	}
+
+	if !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("expected ErrInvalidCredentials, got %v", err)
+	}
+}
+
+func TestService_Login_InactiveUser(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatalf("failed to create service: %v", err)
+	}
+
+	userParams := CreateUserParams{
+		FirstName: "Jake",
+		LastName:  "Paul",
+		Email:     uuid.NewString() + "@example.com",
+		Password:  "Valid_Strong_Password_!23",
+	}
+
+	createdUser, err := service.CreateUser(context.Background(), userParams)
+	if err != nil {
+		t.Fatalf("failed to create user: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, cleanupError := pool.Exec(
+			context.Background(),
+			"DELETE FROM users WHERE id=$1",
+			createdUser.ID,
+		)
+		if cleanupError != nil {
+			t.Errorf("failed to clean up test user: %v", cleanupError)
+		}
+	})
+
+	_, err = pool.Exec(
+		context.Background(),
+		"UPDATE users SET status=$1 WHERE id=$2",
+		"inactive",
+		createdUser.ID,
+	)
+	if err != nil {
+		t.Fatalf("failed to deactivate user: %v", err)
+	}
+
+	loggedInUser, err := service.Login(
+		context.Background(),
+		userParams.Email,
+		userParams.Password,
+	)
+
+	if err == nil {
+		t.Fatal("expected invalid credentials error, got nil")
+	}
+
+	if loggedInUser != nil {
+		t.Fatalf("expected nil user, got %+v", loggedInUser)
+	}
+
+	if !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("expected ErrInvalidCredentials, got %v", err)
+	}
+}
+
+func TestService_Login_RepositoryError(t *testing.T) {
+	expectedErr := errors.New("database connection failed")
+
+	repo := &errorUserRepository{
+		err: expectedErr,
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatalf("failed to create service: %v", err)
+	}
+
+	user, err := service.Login(
+		context.Background(),
+		"jake@example.com",
+		"Valid_Strong_Password_!23",
+	)
+
+	if err == nil {
+		t.Fatal("expected repository error, got nil")
+	}
+
+	if user != nil {
+		t.Fatalf("expected nil user, got %+v", user)
+	}
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected wrapped error %v, got %v", expectedErr, err)
+	}
+}
+
+func TestService_Login_EmptyCredentials(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatalf("failed to create service: %v", err)
+	}
+
+	tests := []struct {
+		name     string
+		email    string
+		password string
+	}{
+		{
+			name:     "empty email",
+			email:    "",
+			password: "Valid_Strong_Password_!23",
+		},
+		{
+			name:     "empty password",
+			email:    "jake@example.com",
+			password: "",
+		},
+		{
+			name:     "both empty",
+			email:    "",
+			password: "",
+		},
+		{
+			name:     "whitespace email",
+			email:    "   ",
+			password: "Valid_Strong_Password_!23",
+		},
+		{
+			name:     "whitespace password",
+			email:    "jake@example.com",
+			password: "   ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			user, err := service.Login(
+				context.Background(),
+				tt.email,
+				tt.password,
+			)
+
+			if err == nil {
+				t.Fatal("expected invalid credentials error, got nil")
+			}
+
+			if user != nil {
+				t.Fatalf("expected nil user, got %+v", user)
+			}
+
+			if !errors.Is(err, ErrInvalidCredentials) {
+				t.Fatalf("expected ErrInvalidCredentials, got %v", err)
+			}
+		})
+	}
+}
