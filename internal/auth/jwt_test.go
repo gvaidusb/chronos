@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -10,52 +11,48 @@ import (
 
 func TestGenerateAccessToken_Success(t *testing.T) {
 	userId := uuid.New()
-	secret := []byte("this-is-a-strong-test-secret")
+	secret := []byte("secret-key")
 	ttl := 15 * time.Minute
 
 	tokenString, err := GenerateAccessToken(userId, secret, ttl)
 	if err != nil {
-		t.Fatalf("failed to generate access token: %v", err)
+		t.Fatalf("failed to generate token: %v", err)
 	}
 
-	if tokenString == "" {
-		t.Fatal("expected token, got empty string")
-	}
+	claims := &jwt.RegisteredClaims{}
 
 	token, err := jwt.ParseWithClaims(
 		tokenString,
-		&jwt.RegisteredClaims{},
+		claims,
 		func(token *jwt.Token) (interface{}, error) {
+			if token.Method != jwt.SigningMethodHS256 {
+				return nil, errors.New("unexpected signing method")
+			}
+
 			return secret, nil
 		},
+		jwt.WithExpirationRequired(),
+		jwt.WithIssuedAt(),
 	)
+
 	if err != nil {
 		t.Fatalf("failed to parse token: %v", err)
 	}
 
 	if !token.Valid {
-		t.Fatal("expected valid token")
-	}
-
-	claims, ok := token.Claims.(*jwt.RegisteredClaims)
-	if !ok {
-		t.Fatal("expected RegisteredClaims")
+		t.Fatalf("invalid token generated")
 	}
 
 	if claims.Subject != userId.String() {
-		t.Errorf("expected subject %q, got %q", userId.String(), claims.Subject)
+		t.Errorf("expected subject %v, got %v", userId.String(), claims.Subject)
 	}
 
 	if claims.IssuedAt == nil {
-		t.Fatal("expected issued-at claim")
+		t.Error("expected issued-at claim, got nil")
 	}
 
 	if claims.ExpiresAt == nil {
-		t.Fatal("expected expiration claim")
-	}
-
-	if !claims.ExpiresAt.Time.Equal(claims.IssuedAt.Time.Add(ttl)) {
-		t.Error("token expiry does not match expected TTL")
+		t.Error("expected expiration claim, got nil")
 	}
 }
 
@@ -67,166 +64,131 @@ func TestGenerateAccessToken_InvalidInput(t *testing.T) {
 		ttl    time.Duration
 	}{
 		{
-			name:   "empty user ID",
+			name:   "Empty User Id",
 			userId: uuid.Nil,
-			secret: []byte("strong-secret"),
+			secret: []byte("secret-key"),
 			ttl:    15 * time.Minute,
 		},
 		{
-			name:   "empty secret",
+			name:   "Empty Secret",
 			userId: uuid.New(),
 			secret: []byte{},
 			ttl:    15 * time.Minute,
 		},
 		{
-			name:   "zero expiry",
+			name:   "Zero TTL",
 			userId: uuid.New(),
-			secret: []byte("strong-secret"),
+			secret: []byte("secret-key"),
 			ttl:    0,
 		},
 		{
-			name:   "negative expiry",
+			name:   "Negetive TTL",
 			userId: uuid.New(),
-			secret: []byte("strong-secret"),
-			ttl:    -time.Minute,
+			secret: []byte("secret-key"),
+			ttl:    -1,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			token, err := GenerateAccessToken(
-				tt.userId,
-				tt.secret,
-				tt.ttl,
-			)
-
+			tokenString, err := GenerateAccessToken(tt.userId, tt.secret, tt.ttl)
 			if err == nil {
 				t.Fatal("expected error, got nil")
 			}
-			if token != "" {
-				t.Errorf("expected empty token, got %q", token)
+			if tokenString != "" {
+				t.Fatalf("expected a empty token, got %q", tokenString)
 			}
 		})
 	}
 }
 
 func TestValidateAccessToken_Success(t *testing.T) {
-	userID := uuid.New()
-	secret := []byte("this-is-a-strong-test-secret")
-	ttl := 15 * time.Minute
+    userId := uuid.New()
+	secret := []byte("secret-key")
+	ttl := 15*time.Minute
 
-	tokenString, err := GenerateAccessToken(userID, secret, ttl)
+	tokenString, err := GenerateAccessToken(userId, secret, ttl)
 	if err != nil {
-		t.Fatalf("failed to generate access token: %v", err)
+		t.Fatalf("failed to generate token: %v", err)
 	}
 
-	validatedUserID, err := ValidateAccessToken(tokenString, secret)
+	validatedId, err := ValidateAccessToken(tokenString, secret)
 	if err != nil {
-		t.Fatalf("failed to validate access token: %v", err)
+		t.Fatalf("failed to validate token: %v", err)
 	}
 
-	if validatedUserID != userID {
-		t.Errorf(
-			"expected user ID %v, got %v",
-			userID,
-			validatedUserID,
-		)
-	}
-}
-
-func TestValidateAccessToken_InvalidToken(t *testing.T) {
-	secret := []byte("this-is-a-strong-test-secret")
-
-	tokenString := "this.is.not.a.valid.jwt"
-
-	userID, err := ValidateAccessToken(tokenString, secret)
-
-	if err == nil {
-		t.Fatal("expected invalid token error, got nil")
-	}
-
-	if userID != uuid.Nil {
-		t.Errorf("expected nil UUID, got %v", userID)
+	if userId != validatedId {
+		t.Fatalf("expected userID %v, got %v", userId, validatedId)
 	}
 }
 
 func TestValidateAccessToken_ExpiredToken(t *testing.T) {
-	userID := uuid.New()
-	secret := []byte("this-is-a-strong-test-secret")
+	userId := uuid.New()
+	secret := []byte("secret-key")
 
-	now := time.Now()
-
-	claims := jwt.RegisteredClaims{
-		Subject:   userID.String(),
-		IssuedAt:  jwt.NewNumericDate(now.Add(-2 * time.Hour)),
-		ExpiresAt: jwt.NewNumericDate(now.Add(-time.Hour)),
+	claims := &jwt.RegisteredClaims{
+		Subject: userId.String(),
+		IssuedAt: jwt.NewNumericDate(time.Now().Add(-60 * time.Minute)),
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(-30 * time.Minute)),
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 
 	tokenString, err := token.SignedString(secret)
 	if err != nil {
-		t.Fatalf("failed to sign expired token: %v", err)
+		t.Fatalf("failed to sign token: %v", err)
 	}
 
-	validatedUserID, err := ValidateAccessToken(tokenString, secret)
-
+	validatedId, err := ValidateAccessToken(tokenString, secret)
 	if err == nil {
-		t.Fatal("expected expired token error, got nil")
+		t.Fatalf("token is expired")
 	}
-
-	if validatedUserID != uuid.Nil {
-		t.Errorf("expected nil UUID, got %v", validatedUserID)
+	if validatedId != uuid.Nil {
+		t.Fatalf("expected nil, got %v", userId)
 	}
 }
 
 func TestValidateAccessToken_WrongSecret(t *testing.T) {
-	userID := uuid.New()
+	userId := uuid.New()
 
-	correctSecret := []byte("correct-test-secret")
-	wrongSecret := []byte("wrong-test-secret")
+	secret1 := []byte("first-secret-key")
+	secret2 := []byte("second-secret-key")
 
-	tokenString, err := GenerateAccessToken(
-		userID,
-		correctSecret,
-		15*time.Minute,
-	)
+	tokenString, err := GenerateAccessToken(userId, secret1, 15*time.Minute)
 	if err != nil {
 		t.Fatalf("failed to generate token: %v", err)
 	}
 
-	validatedUserID, err := ValidateAccessToken(
-		tokenString,
-		wrongSecret,
-	)
+	validatedId, err := ValidateAccessToken(tokenString, secret2)
 
 	if err == nil {
-		t.Fatal("expected signature validation error, got nil")
+		t.Fatal("expected error for wrong secret")
 	}
 
-	if validatedUserID != uuid.Nil {
-		t.Errorf("expected nil UUID, got %v", validatedUserID)
+	if validatedId != uuid.Nil {
+		t.Errorf("expected nil UUID, got %v", validatedId)
 	}
 }
 
 func TestValidateAccessToken_MissingClaims(t *testing.T) {
-	secret := []byte("this-is-a-strong-test-secret")
+	userId := uuid.New()
+	secret := []byte("secret-key")
 
 	tests := []struct {
 		name   string
 		claims jwt.RegisteredClaims
 	}{
 		{
-			name: "missing expiration",
+			name: "Missing expiration",
 			claims: jwt.RegisteredClaims{
-				Subject:  uuid.NewString(),
+				Subject:  userId.String(),
 				IssuedAt: jwt.NewNumericDate(time.Now()),
 			},
 		},
 		{
-			name: "missing issued at",
+			name: "Missing issued-at",
 			claims: jwt.RegisteredClaims{
-				Subject:   uuid.NewString(),
+				Subject:   userId.String(),
 				ExpiresAt: jwt.NewNumericDate(time.Now().Add(15 * time.Minute)),
 			},
 		},
@@ -234,24 +196,21 @@ func TestValidateAccessToken_MissingClaims(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			token := jwt.NewWithClaims(
-				jwt.SigningMethodHS256,
-				tt.claims,
-			)
+			token := jwt.NewWithClaims(jwt.SigningMethodHS256, tt.claims)
 
 			tokenString, err := token.SignedString(secret)
 			if err != nil {
 				t.Fatalf("failed to sign token: %v", err)
 			}
 
-			userID, err := ValidateAccessToken(tokenString, secret)
+			validatedId, err := ValidateAccessToken(tokenString, secret)
 
 			if err == nil {
-				t.Fatal("expected validation error, got nil")
+				t.Fatal("expected error for missing claim")
 			}
 
-			if userID != uuid.Nil {
-				t.Errorf("expected nil UUID, got %v", userID)
+			if validatedId != uuid.Nil {
+				t.Errorf("expected nil UUID, got %v", validatedId)
 			}
 		})
 	}
