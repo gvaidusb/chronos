@@ -103,9 +103,9 @@ func TestGenerateAccessToken_InvalidInput(t *testing.T) {
 }
 
 func TestValidateAccessToken_Success(t *testing.T) {
-    userId := uuid.New()
+	userId := uuid.New()
 	secret := []byte("secret-key")
-	ttl := 15*time.Minute
+	ttl := 15 * time.Minute
 
 	tokenString, err := GenerateAccessToken(userId, secret, ttl)
 	if err != nil {
@@ -127,8 +127,8 @@ func TestValidateAccessToken_ExpiredToken(t *testing.T) {
 	secret := []byte("secret-key")
 
 	claims := &jwt.RegisteredClaims{
-		Subject: userId.String(),
-		IssuedAt: jwt.NewNumericDate(time.Now().Add(-60 * time.Minute)),
+		Subject:   userId.String(),
+		IssuedAt:  jwt.NewNumericDate(time.Now().Add(-60 * time.Minute)),
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(-30 * time.Minute)),
 	}
 
