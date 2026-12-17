@@ -10,7 +10,7 @@ import (
 )
 
 type OrganisationRepository interface {
-	CreateOrganisation(ctx context.Context, organisation *Organisation, userId uuid.UUID) error
+	CreateOrganisationWithOwner(ctx context.Context, organisation *Organisation, userId uuid.UUID) error
 }
 
 type Service struct {
@@ -50,7 +50,7 @@ func (s *Service) CreateOrganisation(ctx context.Context, userId uuid.UUID, para
 		Slug: strings.TrimSpace(params.Slug),
 	}
 
-	err := s.repo.CreateOrganisation(
+	err := s.repo.CreateOrganisationWithOwner(
 		ctx,
 		organisation,
 		userId,
