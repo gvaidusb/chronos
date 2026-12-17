@@ -388,15 +388,17 @@ func createTestUser(t *testing.T, repo *Repository) uuid.UUID {
 
 	query := `INSERT INTO users (
 		first_name,
+		last_name,
 		email,
 		password_hash
-	) VALUES ($1, $2, $3)
+	) VALUES ($1, $2, $3, $4)
 	RETURNING id;`
 
 	err := repo.pool.QueryRow(
 		context.Background(),
 		query,
-		"Test User",
+		"Test",
+		"User",
 		"test-"+uuid.NewString()+"@example.com",
 		"test-password-hash",
 	).Scan(&userId)
@@ -436,4 +438,165 @@ func setupTestDB(t *testing.T) *pgxpool.Pool {
 	})
 
 	return pool
+}
+
+func TestCreateOrganisationWithOwner_Success(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	userId := createTestUser(t, repo)
+
+	organisation := &Organisation{
+		Name: "Test Organisation",
+		Slug: "test-org-" + uuid.NewString(),
+	}
+
+	err = repo.CreateOrganisationWithOwner(context.Background(), organisation, userId)
+	if err != nil {
+		t.Fatalf("failed to create organisation with owner: %v", err)
+	}
+
+	if organisation.Id == uuid.Nil {
+		t.Fatal("expected organisation ID, got nil")
+	}
+
+	var organisationName string
+
+	err = pool.QueryRow(
+		context.Background(),
+		`SELECT name FROM organisations WHERE id = $1`,
+		organisation.Id,
+	).Scan(&organisationName)
+
+	if err != nil {
+		t.Fatalf("failed to fetch organisation: %v", err)
+	}
+
+	if organisationName != organisation.Name {
+		t.Errorf("expected organisation name %q, got %q", organisation.Name, organisationName)
+	}
+
+	var role string
+
+	err = pool.QueryRow(
+		context.Background(),
+		`SELECT role
+		 FROM organisation_members
+		 WHERE organisation_id = $1 AND user_id = $2`,
+		organisation.Id,
+		userId,
+	).Scan(&role)
+
+	if err != nil {
+		t.Fatalf("failed to fetch organisation membership: %v", err)
+	}
+
+	if role != "owner" {
+		t.Errorf("expected role owner, got %q", role)
+	}
+}
+
+func TestCreateOrganisationWithOwner_InvalidUserID(t *testing.T) {
+	repo := newTestRepository(t)
+
+	organisation := &Organisation{
+		Name: "Test Organisation",
+		Slug: "test-" + uuid.NewString(),
+	}
+
+	err := repo.CreateOrganisationWithOwner(
+		context.Background(),
+		organisation,
+		uuid.Nil,
+	)
+
+	if err == nil {
+		t.Fatal("expected error for invalid user ID, got nil")
+	}
+
+	if organisation.Id != uuid.Nil {
+		t.Fatal("expected organisation ID to remain nil")
+	}
+}
+
+func TestCreateOrganisationWithOwner_InvalidUserForeignKey(t *testing.T) {
+	repo := newTestRepository(t)
+
+	organisation := &Organisation{
+		Name: "Rollback Organisation",
+		Slug: "rollback-" + uuid.NewString(),
+	}
+
+	invalidUserId := uuid.New()
+
+	err := repo.CreateOrganisationWithOwner(
+		context.Background(),
+		organisation,
+		invalidUserId,
+	)
+
+	if err == nil {
+		t.Fatal("expected foreign key error, got nil")
+	}
+
+	var count int
+
+	err = repo.pool.QueryRow(
+		context.Background(),
+		`SELECT COUNT(*) FROM organisations WHERE slug = $1`,
+		organisation.Slug,
+	).Scan(&count)
+
+	if err != nil {
+		t.Fatalf("failed to check organisation: %v", err)
+	}
+
+	if count != 0 {
+		t.Fatalf("expected organisation to be rolled back, found %d", count)
+	}
+}
+
+func TestCreateOrganisationWithOwner_DuplicateSlug(t *testing.T) {
+	repo := newTestRepository(t)
+
+	userId := createTestUser(t, repo)
+
+	// Create the first organisation.
+	existingOrganisation := createTestOrganisation(t, repo)
+
+	// Attempt to create another organisation with the same slug.
+	duplicateOrganisation := &Organisation{
+		Name: "Another Organisation",
+		Slug: existingOrganisation.Slug,
+	}
+
+	err := repo.CreateOrganisationWithOwner(
+		context.Background(),
+		duplicateOrganisation,
+		userId,
+	)
+
+	if err == nil {
+		t.Fatal("expected duplicate slug error, got nil")
+	}
+
+	var count int
+
+	err = repo.pool.QueryRow(
+		context.Background(),
+		`SELECT COUNT(*) FROM organisations WHERE slug = $1`,
+		existingOrganisation.Slug,
+	).Scan(&count)
+
+	if err != nil {
+		t.Fatalf("failed to count organisations: %v", err)
+	}
+
+	if count != 1 {
+		t.Fatalf("expected 1 organisation, got %d", count)
+	}
 }

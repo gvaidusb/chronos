@@ -30,11 +30,14 @@ func (r *Repository) CreateOrganisation(ctx context.Context, organisation *Organ
 		return errors.New("create organisation: organisation cannot be nil")
 	}
 
-	if strings.TrimSpace(organisation.Name) == "" {
+	organisation.Name = strings.TrimSpace(organisation.Name)
+	organisation.Slug = strings.TrimSpace(organisation.Slug)
+
+	if organisation.Name == "" {
 		return errors.New("create organisation: name cannot be empty")
 	}
 
-	if strings.TrimSpace(organisation.Slug) == "" {
+	if organisation.Slug == "" {
 		return errors.New("create organisation: slug cannot be empty")
 	}
 
@@ -165,7 +168,7 @@ func (r *Repository) CreateOrganisationMember(ctx context.Context, member *Organ
 		return errors.New("create member: member's organisation id cannot be nil")
 	}
 
-	if member.OrganisationId == uuid.Nil {
+	if member.UserId == uuid.Nil {
 		return errors.New("create member: member's organisation id cannot be nil")
 	}
 
@@ -200,6 +203,67 @@ func (r *Repository) CreateOrganisationMember(ctx context.Context, member *Organ
 
 	if err != nil {
 		return fmt.Errorf("create organisation member: %w", err)
+	}
+
+	return nil
+}
+
+func (r *Repository) CreateOrganisationWithOwner(ctx context.Context, organisation *Organisation, userId uuid.UUID) error {
+	if organisation == nil {
+		return errors.New("create organisation with owner: organisation cannot be nil")
+	}
+
+	if userId == uuid.Nil {
+		return errors.New("create organisation with owner: invalid user id")
+	}
+
+	organisation.Name = strings.TrimSpace(organisation.Name)
+	organisation.Slug = strings.TrimSpace(organisation.Slug)
+
+	if organisation.Name == "" {
+		return errors.New("create organisation with owner: name cannot be empty")
+	}
+
+	if organisation.Slug == "" {
+		return errors.New("create organisation with owner: slug cannot be empty")
+	}
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	err = tx.QueryRow(
+		ctx,
+		`INSERT INTO organisations (name, slug)
+		 VALUES ($1, $2)
+		 RETURNING id, created_at, updated_at`,
+		organisation.Name,
+		organisation.Slug,
+	).Scan(
+		&organisation.Id,
+		&organisation.CreatedAt,
+		&organisation.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("insert organisation: %w", err)
+	}
+
+	_, err = tx.Exec(
+		ctx,
+		`INSERT INTO organisation_members (organisation_id, user_id, role)
+		VALUES ($1, $2, $3)`,
+		organisation.Id,
+		userId,
+		"owner",
+	)
+	if err != nil {
+		return fmt.Errorf("insert organisation owner: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit organisation transaction: %w", err)
 	}
 
 	return nil
