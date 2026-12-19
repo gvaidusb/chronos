@@ -864,3 +864,497 @@ func TestCreateOrganisationWithOwner_DuplicateSlug(t *testing.T) {
 		t.Fatalf("expected 1 organisation, got %d", count)
 	}
 }
+
+func TestGetOrganisationMember_Success(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	testUserId := createTestUser(t, pool)
+
+	organisation := &Organisation{
+		Name: "Test Org",
+		Slug: "test-slug" + uuid.NewString(),
+	}
+
+	err = repo.CreateOrganisation(context.Background(), organisation)
+	if err != nil {
+		t.Fatalf("failed to create organisation: %v", err)
+	}
+
+	member := &OrganisationMember{
+		OrganisationId: organisation.Id,
+		UserId:         testUserId,
+		Role:           "member",
+	}
+
+	repo.CreateOrganisationMember(context.Background(), member)
+
+	savedMember, err := repo.GetOrganisationMember(context.Background(), organisation.Id, testUserId)
+	if err != nil {
+		t.Fatalf("failed to get organisation member: %v", err)
+	}
+
+	if savedMember == nil {
+		t.Fatal("expected member, got nil")
+	}
+
+	if savedMember.OrganisationId != organisation.Id {
+		t.Errorf("expected organisation ID %v, got %v", organisation.Id, savedMember.OrganisationId)
+	}
+
+	if savedMember.UserId != testUserId {
+		t.Errorf("expected user ID %v, got %v", testUserId, savedMember.UserId)
+	}
+
+	if savedMember.Role != "member" {
+		t.Errorf("expected role %q, got %q", "member", savedMember.Role)
+	}
+}
+
+func TestGetOrganisationMember_NotFound(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	organisationId := uuid.New()
+	userId := uuid.New()
+
+	member, err := repo.GetOrganisationMember(context.Background(), organisationId, userId)
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	if member != nil {
+		t.Fatalf("expected nil member, got %+v", member)
+	}
+
+	if !errors.Is(err, ErrOrganisationMemberNotFound) {
+		t.Fatalf("expected ErrOrganisationMemberNotFound, got %v", err)
+	}
+}
+
+func TestGetOrganisationMember_InvalidOrganisationID(t *testing.T) {
+	repo := &Repository{}
+
+	member, err := repo.GetOrganisationMember(context.Background(), uuid.Nil, uuid.New())
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	if member != nil {
+		t.Fatalf("expected nil member, got %+v", member)
+	}
+
+	if err.Error() != "get organisation member: invalid organisation id" {
+		t.Fatalf("expected invalid organisation id error, got %v", err)
+	}
+}
+
+func TestGetOrganisationMember_InvalidUserID(t *testing.T) {
+	repo := &Repository{}
+
+	member, err := repo.GetOrganisationMember(context.Background(), uuid.New(), uuid.Nil)
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	if member != nil {
+		t.Fatalf("expected nil member, got %+v", member)
+	}
+
+	if err.Error() != "get organisation member: invalid user id" {
+		t.Fatalf("expected invalid user id error, got %v", err)
+	}
+}
+
+func TestGetOrganisationMembers_Success(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	firstUserId := createTestUser(t, pool)
+	secondUserId := createTestUser(t, pool)
+
+	organisation := &Organisation{
+		Name: "Test Org",
+		Slug: "test-slug-" + uuid.NewString(),
+	}
+
+	err = repo.CreateOrganisation(context.Background(), organisation)
+	if err != nil {
+		t.Fatalf("failed to create organisation: %v", err)
+	}
+
+	firstMember := &OrganisationMember{
+		OrganisationId: organisation.Id,
+		UserId:         firstUserId,
+		Role:           "member",
+	}
+
+	err = repo.CreateOrganisationMember(context.Background(), firstMember)
+	if err != nil {
+		t.Fatalf("failed to create first organisation member: %v", err)
+	}
+
+	secondMember := &OrganisationMember{
+		OrganisationId: organisation.Id,
+		UserId:         secondUserId,
+		Role:           "admin",
+	}
+
+	err = repo.CreateOrganisationMember(context.Background(), secondMember)
+	if err != nil {
+		t.Fatalf("failed to create second organisation member: %v", err)
+	}
+
+	members, err := repo.GetOrganisationMembers(context.Background(), organisation.Id)
+	if err != nil {
+		t.Fatalf("failed to get organisation members: %v", err)
+	}
+
+	if len(members) != 2 {
+		t.Fatalf("expected 2 members, got %d", len(members))
+	}
+
+	if members[0].OrganisationId != organisation.Id {
+		t.Errorf("expected organisation ID %v, got %v", organisation.Id, members[0].OrganisationId)
+	}
+
+	if members[1].OrganisationId != organisation.Id {
+		t.Errorf("expected organisation ID %v, got %v", organisation.Id, members[1].OrganisationId)
+	}
+
+	foundFirstUser := false
+	foundSecondUser := false
+
+	for _, member := range members {
+		if member.UserId == firstUserId && member.Role == "member" {
+			foundFirstUser = true
+		}
+
+		if member.UserId == secondUserId && member.Role == "admin" {
+			foundSecondUser = true
+		}
+	}
+
+	if !foundFirstUser {
+		t.Error("expected first user with member role")
+	}
+
+	if !foundSecondUser {
+		t.Error("expected second user with admin role")
+	}
+}
+
+func TestGetOrganisationMembers_Empty(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	organisation := &Organisation{
+		Name: "Test Org",
+		Slug: "test-slug-" + uuid.NewString(),
+	}
+
+	err = repo.CreateOrganisation(context.Background(), organisation)
+	if err != nil {
+		t.Fatalf("failed to create organisation: %v", err)
+	}
+
+	members, err := repo.GetOrganisationMembers(context.Background(), organisation.Id)
+	if err != nil {
+		t.Fatalf("failed to get organisation members: %v", err)
+	}
+
+	if members == nil {
+		t.Fatal("expected empty slice, got nil")
+	}
+
+	if len(members) != 0 {
+		t.Fatalf("expected 0 members, got %d", len(members))
+	}
+}
+
+func TestGetOrganisationMembers_InvalidOrganisationID(t *testing.T) {
+	repo := &Repository{}
+
+	members, err := repo.GetOrganisationMembers(context.Background(), uuid.Nil)
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	if members != nil {
+		t.Fatalf("expected nil members, got %+v", members)
+	}
+
+	if err.Error() != "get organisation member: invalid organisation id" {
+		t.Fatalf("expected invalid organisation id error, got %v", err)
+	}
+}
+
+func TestUpdateOrganisationMemberRole_Success(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	testUserId := createTestUser(t, pool)
+
+	organisation := &Organisation{
+		Name: "Test Org",
+		Slug: "test-slug-" + uuid.NewString(),
+	}
+
+	err = repo.CreateOrganisation(context.Background(), organisation)
+	if err != nil {
+		t.Fatalf("failed to create organisation: %v", err)
+	}
+
+	member := &OrganisationMember{
+		OrganisationId: organisation.Id,
+		UserId:         testUserId,
+		Role:           "member",
+	}
+
+	err = repo.CreateOrganisationMember(context.Background(), member)
+	if err != nil {
+		t.Fatalf("failed to create organisation member: %v", err)
+	}
+
+	err = repo.UpdateOrganisationMemberRole(
+		context.Background(),
+		organisation.Id,
+		testUserId,
+		"admin",
+	)
+	if err != nil {
+		t.Fatalf("failed to update organisation member role: %v", err)
+	}
+
+	savedMember, err := repo.GetOrganisationMember(context.Background(), organisation.Id, testUserId)
+	if err != nil {
+		t.Fatalf("failed to get organisation member: %v", err)
+	}
+
+	if savedMember.Role != "admin" {
+		t.Errorf("expected role %q, got %q", "admin", savedMember.Role)
+	}
+}
+
+func TestUpdateOrganisationMemberRole_InvalidOrganisationID(t *testing.T) {
+	repo := &Repository{}
+
+	err := repo.UpdateOrganisationMemberRole(
+		context.Background(),
+		uuid.Nil,
+		uuid.New(),
+		"admin",
+	)
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	if err.Error() != "update organisation member role: invalid organisation id" {
+		t.Fatalf("expected invalid organisation id error, got %v", err)
+	}
+}
+
+func TestUpdateOrganisationMemberRole_InvalidUserID(t *testing.T) {
+	repo := &Repository{}
+
+	err := repo.UpdateOrganisationMemberRole(
+		context.Background(),
+		uuid.New(),
+		uuid.Nil,
+		"admin",
+	)
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	if err.Error() != "update organisation member role: invalid user id" {
+		t.Fatalf("expected invalid user id error, got %v", err)
+	}
+}
+
+func TestUpdateOrganisationMemberRole_InvalidRole(t *testing.T) {
+	repo := &Repository{}
+
+	err := repo.UpdateOrganisationMemberRole(
+		context.Background(),
+		uuid.New(),
+		uuid.New(),
+		"invalid",
+	)
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	if err.Error() != "update organisation member role: invalid role" {
+		t.Fatalf("expected invalid role error, got %v", err)
+	}
+}
+
+func TestUpdateOrganisationMemberRole_NotFound(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	err = repo.UpdateOrganisationMemberRole(
+		context.Background(),
+		uuid.New(),
+		uuid.New(),
+		"admin",
+	)
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	if !errors.Is(err, ErrOrganisationMemberNotFound) {
+		t.Fatalf("expected ErrOrganisationMemberNotFound, got %v", err)
+	}
+}
+
+func TestDeleteOrganisationMember_Success(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	testUserId := createTestUser(t, pool)
+
+	organisation := &Organisation{
+		Name: "Test Org",
+		Slug: "test-slug-" + uuid.NewString(),
+	}
+
+	err = repo.CreateOrganisation(context.Background(), organisation)
+	if err != nil {
+		t.Fatalf("failed to create organisation: %v", err)
+	}
+
+	member := &OrganisationMember{
+		OrganisationId: organisation.Id,
+		UserId:         testUserId,
+		Role:           "member",
+	}
+
+	err = repo.CreateOrganisationMember(context.Background(), member)
+	if err != nil {
+		t.Fatalf("failed to create organisation member: %v", err)
+	}
+
+	err = repo.DeleteOrganisationMember(
+		context.Background(),
+		organisation.Id,
+		testUserId,
+	)
+	if err != nil {
+		t.Fatalf("failed to delete organisation member: %v", err)
+	}
+
+	savedMember, err := repo.GetOrganisationMember(
+		context.Background(),
+		organisation.Id,
+		testUserId,
+	)
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	if savedMember != nil {
+		t.Fatalf("expected nil member, got %+v", savedMember)
+	}
+
+	if !errors.Is(err, ErrOrganisationMemberNotFound) {
+		t.Fatalf("expected ErrOrganisationMemberNotFound, got %v", err)
+	}
+}
+
+func TestDeleteOrganisationMember_InvalidOrganisationID(t *testing.T) {
+	repo := &Repository{}
+
+	err := repo.DeleteOrganisationMember(
+		context.Background(),
+		uuid.Nil,
+		uuid.New(),
+	)
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	if err.Error() != "delete organisation member: invalid organisation id" {
+		t.Fatalf("expected invalid organisation id error, got %v", err)
+	}
+}
+
+func TestDeleteOrganisationMember_InvalidUserID(t *testing.T) {
+	repo := &Repository{}
+
+	err := repo.DeleteOrganisationMember(
+		context.Background(),
+		uuid.New(),
+		uuid.Nil,
+	)
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	if err.Error() != "delete organisation member: invalid user id" {
+		t.Fatalf("expected invalid user id error, got %v", err)
+	}
+}
+
+func TestDeleteOrganisationMember_NotFound(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
+
+	err = repo.DeleteOrganisationMember(
+		context.Background(),
+		uuid.New(),
+		uuid.New(),
+	)
+
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	if !errors.Is(err, ErrOrganisationMemberNotFound) {
+		t.Fatalf("expected ErrOrganisationMemberNotFound, got %v", err)
+	}
+}

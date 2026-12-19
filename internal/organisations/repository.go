@@ -317,7 +317,7 @@ func (r *Repository) GetOrganisationMembers(ctx context.Context, organisationId 
 		WHERE organisation_id = $1
 		ORDER BY joined_at ASC;`
 
-	var members []OrganisationMember
+	members := make([]OrganisationMember, 0)
 
 	rows, err := r.pool.Query(
 		ctx,
