@@ -28,7 +28,7 @@ func TestNewService_NilRepository(t *testing.T) {
 	}
 
 	if service != nil {
-		t.Fatal("expected nil service, got service")
+		t.Fatalf("expected nil service, got %+v", service)
 	}
 }
 
@@ -49,14 +49,19 @@ func TestNewService_Success(t *testing.T) {
 }
 
 func TestService_CreateOrganisation_Success(t *testing.T) {
-	repo := newTestRepository(t)
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatalf("failed to create repository: %v", err)
+	}
 
 	service, err := NewService(repo)
 	if err != nil {
 		t.Fatalf("failed to create service: %v", err)
 	}
 
-	userId := createTestUser(t, repo)
+	userId := createTestUser(t, pool)
 
 	params := CreateOrganisationParams{
 		Name: "Test Organisation",
@@ -91,7 +96,7 @@ func TestService_CreateOrganisation_Success(t *testing.T) {
 
 	var role string
 
-	err = repo.pool.QueryRow(
+	err = pool.QueryRow(
 		context.Background(),
 		`SELECT role FROM organisation_members
 		 WHERE organisation_id = $1 AND user_id = $2`,
@@ -184,7 +189,7 @@ func TestService_CreateOrganisation_Validation(t *testing.T) {
 			}
 
 			if organisation != nil {
-				t.Fatal("expected nil organisation")
+				t.Fatalf("expected nil organisation, got %+v", organisation)
 			}
 
 			if err.Error() != tt.want {
@@ -220,7 +225,7 @@ func TestService_CreateOrganisation_RepositoryError(t *testing.T) {
 	}
 
 	if organisation != nil {
-		t.Fatal("expected nil organisation")
+		t.Fatalf("expected nil organisation, got %+v", organisation)
 	}
 
 	if !errors.Is(err, expectedErr) {

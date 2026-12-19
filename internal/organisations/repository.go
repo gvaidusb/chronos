@@ -268,3 +268,41 @@ func (r *Repository) CreateOrganisationWithOwner(ctx context.Context, organisati
 
 	return nil
 }
+
+func (r *Repository) GetOrganisationMember(ctx context.Context, organisationId uuid.UUID, userId uuid.UUID) (*OrganisationMember, error) {
+	if userId == uuid.Nil {
+		return nil, errors.New("get organisation member: invalid user id")
+	}
+
+	if organisationId == uuid.Nil {
+		return nil, errors.New("get organisation member: invalid organisation id")
+	}
+
+	query := `SELECT id, organisation_id, user_id, role, joined_at
+		FROM organisation_members
+		WHERE organisation_id = $1 AND user_id = $2`
+
+	var member OrganisationMember
+
+	err := r.pool.QueryRow(
+		ctx,
+		query,
+		organisationId,
+		userId,
+	).Scan(
+		&member.Id,
+		&member.OrganisationId,
+		&member.UserId,
+		&member.Role,
+		&member.JoinedAt,
+	)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrOrganisationMemberNotFound
+		}
+		return nil, fmt.Errorf("get organisation member: %w", err)
+	}
+
+	return &member, nil
+}
