@@ -306,3 +306,114 @@ func (r *Repository) GetOrganisationMember(ctx context.Context, organisationId u
 
 	return &member, nil
 }
+
+func (r *Repository) GetOrganisationMembers(ctx context.Context, organisationId uuid.UUID) ([]OrganisationMember, error) {
+	if organisationId == uuid.Nil {
+		return nil, errors.New("get organisation member: invalid organisation id")
+	}
+
+	query := `SELECT id, organisation_id, user_id, role, joined_at
+		FROM organisation_members
+		WHERE organisation_id = $1
+		ORDER BY joined_at ASC;`
+
+	var members []OrganisationMember
+
+	rows, err := r.pool.Query(
+		ctx,
+		query,
+		organisationId,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("get organisation members: failed to query members: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		member := OrganisationMember{}
+
+		err := rows.Scan(
+			&member.Id,
+			&member.OrganisationId,
+			&member.UserId,
+			&member.Role,
+			&member.JoinedAt,
+		)
+
+		if err != nil {
+			return nil, fmt.Errorf("get organisation member: %w", err)
+		}
+
+		members = append(members, member)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("get organisation members: failed to iterate rows: %w", err)
+	}
+
+	return members, nil
+}
+
+func (r *Repository) UpdateOrganisationMemberRole(ctx context.Context, organisationId uuid.UUID, userId uuid.UUID, role string) error {
+	if organisationId == uuid.Nil {
+		return errors.New("update organisation member role: invalid organisation id")
+	}
+
+	if userId == uuid.Nil {
+		return errors.New("update organisation member role: invalid user id")
+	}
+
+	if role != "owner" && role != "admin" && role != "member" {
+		return errors.New("update organisation member role: invalid role")
+	}
+
+	query := `UPDATE organisation_members
+		SET role = $1
+		WHERE organisation_id = $2 AND user_id = $3`
+
+	result, err := r.pool.Exec(
+		ctx,
+		query,
+		role,
+		organisationId,
+		userId,
+	)
+	if err != nil {
+		return fmt.Errorf("update organisation member role: %w", err)
+	}
+
+	if result.RowsAffected() == 0 {
+		return ErrOrganisationMemberNotFound
+	}
+
+	return nil
+}
+
+func (r *Repository) DeleteOrganisationMember(ctx context.Context, organisationId uuid.UUID, userId uuid.UUID) error {
+	if organisationId == uuid.Nil {
+		return errors.New("delete organisation member: invalid organisation id")
+	}
+
+	if userId == uuid.Nil {
+		return errors.New("delete organisation member: invalid user id")
+	}
+
+	query := `DELETE FROM organisation_members
+		WHERE organisation_id = $1 AND user_id = $2`
+
+	result, err := r.pool.Exec(
+		ctx,
+		query,
+		organisationId,
+		userId,
+	)
+	if err != nil {
+		return fmt.Errorf("delete organisation member: %w", err)
+	}
+
+	if result.RowsAffected() == 0 {
+		return ErrOrganisationMemberNotFound
+	}
+
+	return nil
+}
