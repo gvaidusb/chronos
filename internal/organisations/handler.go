@@ -118,3 +118,34 @@ func (h *Handler) AddMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 }
+
+func (h *Handler) RemoveMember(w http.ResponseWriter, r *http.Request) {
+	orgIdStr := r.PathValue("id")
+	userIdStr := r.PathValue("userId")
+
+	orgId, err := uuid.Parse(orgIdStr)
+	if err != nil {
+		http.Error(w, "Invalid organisation UUID", http.StatusBadRequest)
+		return
+	}
+
+	userId, err := uuid.Parse(userIdStr)
+	if err != nil {
+		http.Error(w, "Invalid user UUID", http.StatusBadRequest)
+		return
+	}
+
+	actorId, ok := auth.UserIdFromContext(r.Context())
+	if !ok {
+		http.Error(w, "unauthorized access", http.StatusUnauthorized)
+		return
+	}
+
+	err = h.s.RemoveMember(r.Context(), orgId, actorId, userId)
+	if err != nil {
+		http.Error(w, "failed to remove member", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}

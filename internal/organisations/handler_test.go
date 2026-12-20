@@ -442,3 +442,156 @@ func TestHandler_AddMember_Unauthorized(t *testing.T) {
 		)
 	}
 }
+
+func TestRemoveMember_Success(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler, err := NewHandler(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ownerId := createTestUser(t, pool)
+	memberId := createTestUser(t, pool)
+
+	organisation := &Organisation{
+		Name: "Test Organisation",
+		Slug: uuid.NewString(),
+	}
+
+	err = repo.CreateOrganisationWithOwner(context.Background(), organisation, ownerId)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = repo.CreateOrganisationMember(context.Background(), &OrganisationMember{
+		OrganisationId: organisation.Id,
+		UserId:         memberId,
+		Role:           "member",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	secret := []byte("test-secret")
+	token, err := auth.GenerateAccessToken(ownerId, secret, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodDelete, "/organisations/"+organisation.Id.String()+"/members/"+memberId.String(), nil)
+	req.SetPathValue("id", organisation.Id.String())
+	req.SetPathValue("userId", memberId.String())
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	recorder := httptest.NewRecorder()
+
+	auth.AuthMiddleware(secret)(http.HandlerFunc(handler.RemoveMember)).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("expected status %d, got %d", http.StatusNoContent, recorder.Code)
+	}
+}
+
+func TestRemoveMember_InvalidOrganisationID(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler, err := NewHandler(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodDelete, "/organisations/invalid/members/"+uuid.NewString(), nil)
+	req.SetPathValue("id", "invalid")
+	req.SetPathValue("userId", uuid.NewString())
+
+	recorder := httptest.NewRecorder()
+
+	handler.RemoveMember(recorder, req)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, recorder.Code)
+	}
+}
+
+func TestRemoveMember_InvalidUserID(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler, err := NewHandler(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodDelete, "/organisations/"+uuid.NewString()+"/members/invalid", nil)
+	req.SetPathValue("id", uuid.NewString())
+	req.SetPathValue("userId", "invalid")
+
+	recorder := httptest.NewRecorder()
+
+	handler.RemoveMember(recorder, req)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, recorder.Code)
+	}
+}
+
+func TestRemoveMember_Unauthorized(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler, err := NewHandler(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodDelete, "/organisations/"+uuid.NewString()+"/members/"+uuid.NewString(), nil)
+	req.SetPathValue("id", uuid.NewString())
+	req.SetPathValue("userId", uuid.NewString())
+
+	recorder := httptest.NewRecorder()
+
+	handler.RemoveMember(recorder, req)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status %d, got %d", http.StatusUnauthorized, recorder.Code)
+	}
+}
