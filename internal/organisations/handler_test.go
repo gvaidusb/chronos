@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -590,6 +591,205 @@ func TestRemoveMember_Unauthorized(t *testing.T) {
 	recorder := httptest.NewRecorder()
 
 	handler.RemoveMember(recorder, req)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status %d, got %d", http.StatusUnauthorized, recorder.Code)
+	}
+}
+
+func TestUpdateMemberRole_Success(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler, err := NewHandler(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ownerId := createTestUser(t, pool)
+	memberId := createTestUser(t, pool)
+
+	organisation := &Organisation{
+		Name: "Test Organisation",
+		Slug: uuid.NewString(),
+	}
+
+	err = repo.CreateOrganisationWithOwner(context.Background(), organisation, ownerId)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = repo.CreateOrganisationMember(context.Background(), &OrganisationMember{
+		OrganisationId: organisation.Id,
+		UserId:         memberId,
+		Role:           "member",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	secret := []byte("test-secret")
+	token, err := auth.GenerateAccessToken(ownerId, secret, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body := `{"role":"admin"}`
+	req := httptest.NewRequest(
+		http.MethodPatch,
+		"/organisations/"+organisation.Id.String()+"/members/"+memberId.String(),
+		strings.NewReader(body),
+	)
+
+	req.SetPathValue("id", organisation.Id.String())
+	req.SetPathValue("userId", memberId.String())
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	recorder := httptest.NewRecorder()
+
+	auth.AuthMiddleware(secret)(http.HandlerFunc(handler.UpdateMemberRole)).ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("expected status %d, got %d", http.StatusNoContent, recorder.Code)
+	}
+
+	updatedMember, err := repo.GetOrganisationMember(context.Background(), organisation.Id, memberId)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if updatedMember.Role != "admin" {
+		t.Fatalf("expected role admin, got %s", updatedMember.Role)
+	}
+}
+
+func TestUpdateMemberRole_InvalidOrganisationID(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler, err := NewHandler(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPatch, "/organisations/invalid/members/"+uuid.NewString(), strings.NewReader(`{"role":"admin"}`))
+	req.SetPathValue("id", "invalid")
+	req.SetPathValue("userId", uuid.NewString())
+
+	recorder := httptest.NewRecorder()
+
+	handler.UpdateMemberRole(recorder, req)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, recorder.Code)
+	}
+}
+
+func TestUpdateMemberRole_InvalidUserID(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler, err := NewHandler(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPatch, "/organisations/"+uuid.NewString()+"/members/invalid", strings.NewReader(`{"role":"admin"}`))
+	req.SetPathValue("id", uuid.NewString())
+	req.SetPathValue("userId", "invalid")
+
+	recorder := httptest.NewRecorder()
+
+	handler.UpdateMemberRole(recorder, req)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, recorder.Code)
+	}
+}
+
+func TestUpdateMemberRole_InvalidJSON(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler, err := NewHandler(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPatch, "/organisations/"+uuid.NewString()+"/members/"+uuid.NewString(), strings.NewReader(`{"role":`))
+	req.SetPathValue("id", uuid.NewString())
+	req.SetPathValue("userId", uuid.NewString())
+
+	recorder := httptest.NewRecorder()
+
+	handler.UpdateMemberRole(recorder, req)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, recorder.Code)
+	}
+}
+
+func TestUpdateMemberRole_Unauthorized(t *testing.T) {
+	pool := setupTestDB(t)
+
+	repo, err := NewRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service, err := NewService(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler, err := NewHandler(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPatch, "/organisations/"+uuid.NewString()+"/members/"+uuid.NewString(), strings.NewReader(`{"role":"admin"}`))
+	req.SetPathValue("id", uuid.NewString())
+	req.SetPathValue("userId", uuid.NewString())
+
+	recorder := httptest.NewRecorder()
+
+	handler.UpdateMemberRole(recorder, req)
 
 	if recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("expected status %d, got %d", http.StatusUnauthorized, recorder.Code)

@@ -24,6 +24,10 @@ type addMemberRequest struct {
 	Role   string    `json:"role"`
 }
 
+type updateMemberRoleRequest struct {
+	Role string `json:"role"`
+}
+
 func NewHandler(s *Service) (*Handler, error) {
 	if s == nil {
 		return nil, errors.New("new organisation handler: service cannot be nil")
@@ -144,6 +148,47 @@ func (h *Handler) RemoveMember(w http.ResponseWriter, r *http.Request) {
 	err = h.s.RemoveMember(r.Context(), orgId, actorId, userId)
 	if err != nil {
 		http.Error(w, "failed to remove member", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) UpdateMemberRole(w http.ResponseWriter, r *http.Request) {
+	orgIdStr := r.PathValue("id")
+	userIdStr := r.PathValue("userId")
+
+	orgId, err := uuid.Parse(orgIdStr)
+	if err != nil {
+		http.Error(w, "Invalid organisation UUID", http.StatusBadRequest)
+		return
+	}
+
+	userId, err := uuid.Parse(userIdStr)
+	if err != nil {
+		http.Error(w, "Invalid user UUID", http.StatusBadRequest)
+		return
+	}
+
+	decoder := json.NewDecoder(r.Body)
+
+	var req updateMemberRoleRequest
+
+	err = decoder.Decode(&req)
+	if err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	actorId, ok := auth.UserIdFromContext(r.Context())
+	if !ok {
+		http.Error(w, "unauthorized access", http.StatusUnauthorized)
+		return
+	}
+
+	err = h.s.UpdateMemberRole(r.Context(), orgId, actorId, userId, req.Role)
+	if err != nil {
+		http.Error(w, "failed to update member role", http.StatusInternalServerError)
 		return
 	}
 
