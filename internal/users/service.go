@@ -53,7 +53,7 @@ func (s *Service) CreateUser(ctx context.Context, params CreateUserParams) (*Use
 
 	_, err := s.repo.GetUserByEmail(ctx, params.Email)
 	if err == nil {
-		return nil, errors.New("create user: email already exists")
+		return nil, ErrEmailAlreadyExists
 	}
 
 	if !errors.Is(err, ErrUserNotFound) {

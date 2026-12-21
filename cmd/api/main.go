@@ -15,6 +15,7 @@ import (
 	"github.com/vaidusdp/chronos/internal/database"
 	"github.com/vaidusdp/chronos/internal/organisations"
 	"github.com/vaidusdp/chronos/internal/router"
+	"github.com/vaidusdp/chronos/internal/users"
 )
 
 func main() {
@@ -44,17 +45,17 @@ func run() error {
 
 	log.Println("Connected to PostgreSQL successfully")
 
-	repo, err := organisations.NewRepository(pool)
+	organisationRepo, err := organisations.NewRepository(pool)
 	if err != nil {
 		return fmt.Errorf("initialize organisation repository: %w", err)
 	}
 
-	service, err := organisations.NewService(repo)
+	organisationService, err := organisations.NewService(organisationRepo)
 	if err != nil {
 		return fmt.Errorf("initialize organisation service: %w", err)
 	}
 
-	handler, err := organisations.NewHandler(service)
+	organisationHandler, err := organisations.NewHandler(organisationService)
 	if err != nil {
 		return fmt.Errorf("initialize organisation handler: %w", err)
 	}
@@ -64,11 +65,26 @@ func run() error {
 		return errors.New("JWT_SECRET is not configured")
 	}
 
+	userRepo, err := users.NewRepository(pool)
+	if err != nil {
+		return fmt.Errorf("initialize user repository: %w", err)
+	}
+
+	userService, err := users.NewService(userRepo)
+	if err != nil {
+		return fmt.Errorf("initialize user service: %w", err)
+	}
+
+	userHandler, err := users.NewHandler(userService, []byte(jwtSecret))
+	if err != nil {
+		return fmt.Errorf("initialize user handler: %w", err)
+	}
+
 	apiPort := config.GetEnv("API_PORT")
 	if apiPort == "" {
 		return errors.New("API_PORT is not configured")
 	}
-	mux := router.NewRouter(handler, []byte(jwtSecret))
+	mux := router.NewRouter(userHandler, organisationHandler, []byte(jwtSecret))
 
 	server := &http.Server{
 		Addr:              apiPort,
