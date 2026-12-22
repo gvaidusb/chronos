@@ -110,7 +110,7 @@ func (r *Repository) GetOrganisationByID(ctx context.Context, id uuid.UUID) (*Or
 
 func (r *Repository) GetOrganisationsByUserID(ctx context.Context, userId uuid.UUID) ([]Organisation, error) {
 	if userId == uuid.Nil {
-		return nil, errors.New("get organisation: invalid id")
+		return nil, errors.New("get organisations: invalid user id")
 	}
 
 	orgs := make([]Organisation, 0)
@@ -165,10 +165,6 @@ func (r *Repository) CreateOrganisationMember(ctx context.Context, member *Organ
 	}
 
 	if member.OrganisationId == uuid.Nil {
-		return errors.New("create member: member's organisation id cannot be nil")
-	}
-
-	if member.UserId == uuid.Nil {
 		return errors.New("create member: member's organisation id cannot be nil")
 	}
 
@@ -309,7 +305,7 @@ func (r *Repository) GetOrganisationMember(ctx context.Context, organisationId u
 
 func (r *Repository) GetOrganisationMembers(ctx context.Context, organisationId uuid.UUID) ([]OrganisationMember, error) {
 	if organisationId == uuid.Nil {
-		return nil, errors.New("get organisation member: invalid organisation id")
+		return nil, errors.New("get organisation members: invalid organisation id")
 	}
 
 	query := `SELECT id, organisation_id, user_id, role, joined_at
@@ -341,7 +337,7 @@ func (r *Repository) GetOrganisationMembers(ctx context.Context, organisationId 
 		)
 
 		if err != nil {
-			return nil, fmt.Errorf("get organisation member: %w", err)
+			return nil, fmt.Errorf("get organisation members: failed to scan member: %w", err)
 		}
 
 		members = append(members, member)

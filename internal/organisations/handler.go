@@ -111,6 +111,10 @@ func (h *Handler) AddMember(w http.ResponseWriter, r *http.Request) {
 
 	err = h.s.AddMember(r.Context(), orgId, actorId, req.UserId, req.Role)
 	if err != nil {
+		if errors.Is(err, ErrOrganisationMemberNotFound) {
+			http.Error(w, "unauthorized access", http.StatusForbidden)
+			return
+		}
 		http.Error(w, "failed to add member", http.StatusInternalServerError)
 		return
 	}
@@ -147,6 +151,10 @@ func (h *Handler) RemoveMember(w http.ResponseWriter, r *http.Request) {
 
 	err = h.s.RemoveMember(r.Context(), orgId, actorId, userId)
 	if err != nil {
+		if errors.Is(err, ErrOrganisationMemberNotFound) {
+			http.Error(w, "organisation member not found", http.StatusNotFound)
+			return
+		}
 		http.Error(w, "failed to remove member", http.StatusInternalServerError)
 		return
 	}
@@ -188,6 +196,10 @@ func (h *Handler) UpdateMemberRole(w http.ResponseWriter, r *http.Request) {
 
 	err = h.s.UpdateMemberRole(r.Context(), orgId, actorId, userId, req.Role)
 	if err != nil {
+		if errors.Is(err, ErrOrganisationMemberNotFound) {
+			http.Error(w, "organisation member not found", http.StatusNotFound)
+			return
+		}
 		http.Error(w, "failed to update member role", http.StatusInternalServerError)
 		return
 	}

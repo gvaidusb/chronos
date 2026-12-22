@@ -11,7 +11,7 @@ import (
 func NewPostgresPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	config, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
-		return nil, fmt.Errorf("parse database error: %w", err)
+		return nil, fmt.Errorf("parse database URL: %w", err)
 	}
 
 	config.MaxConns = 10

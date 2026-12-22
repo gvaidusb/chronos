@@ -39,7 +39,7 @@ func run() error {
 
 	pool, err := database.NewPostgresPool(ctx, databaseURL)
 	if err != nil {
-		return fmt.Errorf("initialize Database : %w", err)
+		return fmt.Errorf("initialize database: %w", err)
 	}
 	defer pool.Close()
 
